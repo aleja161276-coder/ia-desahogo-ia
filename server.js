@@ -27,11 +27,11 @@ const EDGE_VOICES = { es: 'es-CO-SalomeNeural', en: 'en-US-JennyNeural', zh: 'zh
 const EDGE_RATE = process.env.VOICE_RATE || '-6%';    // un poco más pausada
 const EDGE_PITCH = process.env.VOICE_PITCH || '+3%';  // un poco más clara/joven
 const xmlEsc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
-function edgeSpeak(text, lang) {
+function edgeSpeak(text, lang, forced) {
   return new Promise((resolve, reject) => {
     if (!edge) return reject(new Error('msedge-tts no disponible'));
     const l = EDGE_VOICES[lang] ? lang : 'es';
-    const voice = process.env['VOICE_' + l.toUpperCase()] || EDGE_VOICES[l];
+    const voice = forced || process.env['VOICE_' + l.toUpperCase()] || EDGE_VOICES[l];
     const t = new edge.MsEdgeTTS({ connectionTimeoutMs: 10000, synthesisTimeoutMs: 25000 });
     let finished = false; const bufs = [];
     const done = (err, buf) => { if (finished) return; finished = true; try { t.close(); } catch (e) {} err ? reject(err) : resolve(buf); };
@@ -72,10 +72,15 @@ http.createServer((req, res) => {
       .catch(e => { console.error('crear-voz', e.message); res.writeHead(500, H); res.end('{"error":"server"}'); });
     return;
   }
+  if (req.method === 'GET' && path === '/voces') {
+    const V = [['es-CO-SalomeNeural','Salomé · Colombia (la actual)'],['es-MX-DaliaNeural','Dalia · México'],['es-ES-ElviraNeural','Elvira · España'],['es-AR-ElenaNeural','Elena · Argentina'],['es-US-PalomaNeural','Paloma · Estados Unidos'],['es-CL-CatalinaNeural','Catalina · Chile'],['es-PE-CamilaNeural','Camila · Perú'],['es-VE-PaolaNeural','Paola · Venezuela'],['es-CO-GonzaloNeural','Gonzalo · Colombia (hombre)']];
+    const html = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Voces</title><body style="font-family:sans-serif;max-width:560px;margin:20px auto;padding:0 14px"><h2>Elige la voz de Neuro Cian</h2><p>Pulsa play en cada una (la primera tarda un poco). Dime el nombre de la que te guste.</p>' + V.map(v => '<p><b>' + v[1] + '</b><br><audio controls preload="none" src="/probar-voz?voz=' + v[0] + '"></audio></p>').join('') + '</body>';
+    res.writeHead(200, { ...H, 'Content-Type': 'text/html; charset=utf-8' }); return res.end(html);
+  }
   if (req.method === 'GET' && path === '/probar-voz') {
     const q = new URL(req.url, 'http://x').searchParams;
     const txt = (q.get('texto') || 'Hola, soy Neuro Cian. Te escucho con calma. Cuéntame qué te pasa, sin prisa, y terminamos cada frase juntas.').slice(0, 600);
-    edgeSpeak(txt, q.get('lang') || 'es').then(mp3 => { console.log('probar-voz ok', mp3.length, 'bytes'); res.writeHead(200, { ...H, 'Content-Type': 'audio/mpeg' }); res.end(mp3); })
+    edgeSpeak(txt, q.get('lang') || 'es', /^[a-z]{2}-[A-Z]{2}-[A-Za-z]+Neural$/.test(q.get('voz') || '') ? q.get('voz') : null).then(mp3 => { console.log('probar-voz ok', mp3.length, 'bytes'); res.writeHead(200, { ...H, 'Content-Type': 'audio/mpeg' }); res.end(mp3); })
       .catch(e => { console.error('probar-voz error:', e.message); res.writeHead(500, { ...H, 'Content-Type': 'text/plain; charset=utf-8' }); res.end('La voz neuronal falla en el servidor: ' + e.message); });
     return;
   }
