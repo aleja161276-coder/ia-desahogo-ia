@@ -3,7 +3,9 @@
 //   POST /tts   -> voz    {text, lang}    ->  audio WAV (voz de Neuro Cian con una voz preconstruida de Gemini)
 //   GET  /      -> {"ok":true}
 // Variables en Render: GEMINI_API_KEY (obligatoria), ALLOW_ORIGIN (tu página), y opcionales:
-//   MODEL, TTS_MODEL, GEMINI_VOICE (Leda, Achernar, Vindemiatrix, Sulafat...), VOICE_STYLE, MAX_PER_HOUR, MAX_TTS_PER_HOUR
+//   MODEL, TTS_MODEL, GEMINI_VOICE (Leda, Achernar, Vindemiatrix, Sulafat... o el id voice_... de tu voz propia), VOICE_STYLE, MAX_PER_HOUR, MAX_TTS_PER_HOUR
+//   Voz propia y estable de Neuro Cian: pon ADMIN_TOKEN (una palabra secreta) y abre  /crear-voz?token=TU_PALABRA  una sola vez;
+//   copia el id (voice_...) que aparece y ponlo en GEMINI_VOICE. Opcional: VOICE_PROMPT (descripción de la voz).
 const http = require('http');
 const GKEY = process.env.GEMINI_API_KEY;
 const ORIGIN = process.env.ALLOW_ORIGIN || '*';
@@ -14,6 +16,8 @@ const VOICE = process.env.GEMINI_VOICE || 'Leda';
 const STYLE = process.env.VOICE_STYLE || 'suave, cálida y tranquila, con ritmo pausado y cercano';
 const MAX_CHAT = +process.env.MAX_PER_HOUR || 60;
 const MAX_TTS = +process.env.MAX_TTS_PER_HOUR || 60;
+const ADMIN = process.env.ADMIN_TOKEN;
+const VOICE_PROMPT = process.env.VOICE_PROMPT || 'Una joven de unos 25 años, de voz suave, cálida y serena, con acento latinoamericano neutro; cercana, tranquilizadora y paciente.';
 const hitsChat = new Map(), hitsTts = new Map();
 
 function limited(map, ip, max) {
@@ -26,6 +30,21 @@ http.createServer((req, res) => {
   const H = { 'Access-Control-Allow-Origin': ORIGIN, 'Access-Control-Allow-Headers': 'Content-Type', 'Content-Type': 'application/json' };
   const path = (req.url || '/').split('?')[0];
   if (req.method === 'OPTIONS') { res.writeHead(204, H); return res.end(); }
+  if (req.method === 'GET' && path === '/crear-voz') {
+    const token = new URL(req.url, 'http://x').searchParams.get('token');
+    if (!ADMIN || token !== ADMIN || !GKEY) { res.writeHead(403, H); return res.end('{"error":"no autorizado (revisa ADMIN_TOKEN)"}'); }
+    fetch(`${BASE}/voices`, {
+      method: 'POST',
+      headers: { 'x-goog-api-key': GKEY, 'content-type': 'application/json' },
+      body: JSON.stringify({ store: true, voice: { model: TTS_MODEL, type: 'prompted', display_name: 'Neuro Cian', prompted: { input: VOICE_PROMPT } } })
+    }).then(r => r.json().then(j => ({ ok: r.ok, status: r.status, j })))
+      .then(({ ok, status, j }) => {
+        if (!ok) { console.error('crear-voz', status, JSON.stringify(j).slice(0, 300)); res.writeHead(500, H); return res.end(JSON.stringify({ error: 'no se pudo crear', detalle: j.error || j })); }
+        res.writeHead(200, H); res.end(JSON.stringify({ id: j.id, siguiente: 'Copia este id y ponlo en la variable GEMINI_VOICE de Render' }));
+      })
+      .catch(e => { console.error('crear-voz', e.message); res.writeHead(500, H); res.end('{"error":"server"}'); });
+    return;
+  }
   if (req.method === 'GET') { res.writeHead(200, H); return res.end('{"ok":true}'); }
   if (req.method !== 'POST') { res.writeHead(404, H); return res.end('{}'); }
   // Render va detrás de un proxy: la IP real del visitante viene en x-forwarded-for
