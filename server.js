@@ -1,8 +1,9 @@
 // Proxy de IA de Desahogo (Gemini, plan gratuito). Tu clave NUNCA va en la página: queda aquí, en Render.
 //   POST /      -> chat   {prompt, lang}  ->  {text}
-//   POST /tts   -> voz    {text, lang}    ->  audio WAV (voz de Neuro Cian con una voz preconstruida de Gemini)
+//   POST /tts   -> voz    {text, lang}    ->  audio MP3 con UNA voz neuronal fija (gratis, sin tope diario): es-CO-SalomeNeural en español
 //   GET  /      -> {"ok":true}
 // Variables en Render: GEMINI_API_KEY (obligatoria), ALLOW_ORIGIN (tu página), y opcionales:
+//   TTS_ENGINE (edge = por defecto, gratis | gemini = voz de Gemini, 10 audios/día en plan gratis), VOICE_ES, VOICE_EN..., VOICE_RATE, VOICE_PITCH,
 //   MODEL, TTS_MODEL, GEMINI_VOICE (Leda, Achernar, Vindemiatrix, Sulafat... o el id voice_... de tu voz propia), VOICE_STYLE, MAX_PER_HOUR, MAX_TTS_PER_HOUR
 //   Voz propia y estable de Neuro Cian: pon ADMIN_TOKEN (una palabra secreta) y abre  /crear-voz?token=TU_PALABRA  una sola vez;
 //   copia el id (voice_...) que aparece y ponlo en GEMINI_VOICE. Opcional: VOICE_PROMPT (descripción de la voz).
@@ -11,11 +12,37 @@ const GKEY = process.env.GEMINI_API_KEY;
 const ORIGIN = process.env.ALLOW_ORIGIN || '*';
 const BASE = process.env.GEMINI_BASE || 'https://generativelanguage.googleapis.com/v1beta';
 const CHAT_MODEL = process.env.MODEL || 'gemini-flash-latest';
+// Si Gemini está saturado (503) o sin cuota (429) en un modelo, prueba el siguiente
+const MODELS = [CHAT_MODEL].concat((process.env.FALLBACK_MODELS || 'gemini-flash-lite-latest,gemini-2.5-flash').split(',').map(x => x.trim()).filter(Boolean));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 const TTS_MODEL = process.env.TTS_MODEL || 'gemini-3.8-flash-tts';
 const VOICE = process.env.GEMINI_VOICE || 'Leda';
 const STYLE = process.env.VOICE_STYLE || 'suave, cálida y tranquila, con ritmo pausado y cercano';
 const MAX_CHAT = +process.env.MAX_PER_HOUR || 60;
 const MAX_TTS = +process.env.MAX_TTS_PER_HOUR || 60;
+const TTS_ENGINE = process.env.TTS_ENGINE || 'edge';
+let edge = null;
+try { edge = require('msedge-tts'); } catch (e) { console.error('msedge-tts no está instalado:', e.message); }
+const EDGE_VOICES = { es: 'es-CO-SalomeNeural', en: 'en-US-JennyNeural', zh: 'zh-CN-XiaoxiaoNeural', ar: 'ar-SA-ZariyahNeural', hi: 'hi-IN-SwaraNeural', ru: 'ru-RU-SvetlanaNeural' };
+const EDGE_RATE = process.env.VOICE_RATE || '-6%';    // un poco más pausada
+const EDGE_PITCH = process.env.VOICE_PITCH || '+3%';  // un poco más clara/joven
+const xmlEsc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+function edgeSpeak(text, lang) {
+  return new Promise((resolve, reject) => {
+    if (!edge) return reject(new Error('msedge-tts no disponible'));
+    const l = EDGE_VOICES[lang] ? lang : 'es';
+    const voice = process.env['VOICE_' + l.toUpperCase()] || EDGE_VOICES[l];
+    const t = new edge.MsEdgeTTS({ connectionTimeoutMs: 10000, synthesisTimeoutMs: 25000 });
+    let finished = false; const bufs = [];
+    const done = (err, buf) => { if (finished) return; finished = true; try { t.close(); } catch (e) {} err ? reject(err) : resolve(buf); };
+    t.setMetadata(voice, edge.OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3).then(() => {
+      const { audioStream } = t.toStream(xmlEsc(text), { rate: EDGE_RATE, pitch: EDGE_PITCH });
+      audioStream.on('data', d => bufs.push(d));
+      audioStream.on('error', e => done(e));
+      audioStream.on('close', () => { const b = Buffer.concat(bufs); b.length ? done(null, b) : done(new Error('audio vacío')); });
+    }).catch(e => done(e));
+  });
+}
 const ADMIN = process.env.ADMIN_TOKEN;
 const VOICE_PROMPT = process.env.VOICE_PROMPT || 'Una joven de unos 25 años, de voz suave, cálida y serena, con acento latinoamericano neutro; cercana, tranquilizadora y paciente.';
 const hitsChat = new Map(), hitsTts = new Map();
@@ -59,6 +86,13 @@ http.createServer((req, res) => {
       if (isTts) {
         const text = String(body.text || '').replace(/\s+/g, ' ').trim().slice(0, 900);
         if (!text) throw new Error('texto vacío');
+        if (TTS_ENGINE === 'edge') {
+          try {
+            const mp3 = await edgeSpeak(text, String(body.lang || 'es'));
+            res.writeHead(200, { ...H, 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store' });
+            return res.end(mp3);
+          } catch (e) { console.error('tts edge:', e.message); throw new Error('tts edge'); }
+        }
         const r = await fetch(`${BASE}/interactions`, {
           method: 'POST',
           headers: { 'x-goog-api-key': GKEY, 'content-type': 'application/json' },
@@ -70,7 +104,11 @@ http.createServer((req, res) => {
           })
         });
         const j = await r.json();
-        if (!r.ok) { console.error('tts', r.status, JSON.stringify(j).slice(0, 300)); throw new Error('tts ' + r.status); }
+        if (!r.ok) {
+          console.error('tts', r.status, JSON.stringify(j).slice(0, 300));
+          if (r.status === 429) { res.writeHead(429, H); return res.end('{"error":"cuota de voz agotada"}'); }
+          throw new Error('tts ' + r.status);
+        }
         const audios = [];
         (j.steps || []).forEach(s => { if (s.type === 'model_output') (s.content || []).forEach(c => { if (c.type === 'audio' && c.data) audios.push(c.data); }); });
         const b64 = audios[audios.length - 1];
@@ -80,14 +118,24 @@ http.createServer((req, res) => {
       }
       const { prompt } = body;
       if (typeof prompt !== 'string' || !prompt) throw new Error('sin prompt');
-      const g = await fetch(`${BASE}/models/${CHAT_MODEL}:generateContent`, {
-        method: 'POST',
-        headers: { 'x-goog-api-key': GKEY, 'content-type': 'application/json' },
-        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 500 } })
-      });
-      const gj = await g.json();
-      if (!g.ok) { console.error('chat', g.status, JSON.stringify(gj).slice(0, 300)); throw new Error('chat ' + g.status); }
-      const text = ((gj.candidates && gj.candidates[0] && gj.candidates[0].content.parts) || []).map(c => c.text || '').join('');
+      let text = null;
+      for (const model of MODELS) {
+        const g = await fetch(`${BASE}/models/${model}:generateContent`, {
+          method: 'POST',
+          headers: { 'x-goog-api-key': GKEY, 'content-type': 'application/json' },
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 500 } })
+        });
+        const gj = await g.json();
+        if (g.ok) {
+          text = ((gj.candidates && gj.candidates[0] && gj.candidates[0].content.parts) || []).map(c => c.text || '').join('');
+          if (text) break;
+          continue;
+        }
+        console.error('chat', model, g.status, JSON.stringify(gj).slice(0, 200));
+        if (![429, 500, 503, 504].includes(g.status)) break;   // error que no se arregla cambiando de modelo
+        await sleep(600);
+      }
+      if (!text) throw new Error('chat sin respuesta');
       res.writeHead(200, H); res.end(JSON.stringify({ text }));
     } catch (e) {
       console.error('error:', e.message);
