@@ -72,6 +72,13 @@ http.createServer((req, res) => {
       .catch(e => { console.error('crear-voz', e.message); res.writeHead(500, H); res.end('{"error":"server"}'); });
     return;
   }
+  if (req.method === 'GET' && path === '/probar-voz') {
+    const q = new URL(req.url, 'http://x').searchParams;
+    const txt = (q.get('texto') || 'Hola, soy Neuro Cian. Te escucho con calma. Cuéntame qué te pasa, sin prisa, y terminamos cada frase juntas.').slice(0, 600);
+    edgeSpeak(txt, q.get('lang') || 'es').then(mp3 => { console.log('probar-voz ok', mp3.length, 'bytes'); res.writeHead(200, { ...H, 'Content-Type': 'audio/mpeg' }); res.end(mp3); })
+      .catch(e => { console.error('probar-voz error:', e.message); res.writeHead(500, { ...H, 'Content-Type': 'text/plain; charset=utf-8' }); res.end('La voz neuronal falla en el servidor: ' + e.message); });
+    return;
+  }
   if (req.method === 'GET') { res.writeHead(200, H); return res.end('{"ok":true}'); }
   if (req.method !== 'POST') { res.writeHead(404, H); return res.end('{}'); }
   // Render va detrás de un proxy: la IP real del visitante viene en x-forwarded-for
@@ -89,6 +96,7 @@ http.createServer((req, res) => {
         if (TTS_ENGINE === 'edge') {
           try {
             const mp3 = await edgeSpeak(text, String(body.lang || 'es'));
+            console.log('tts edge ok', text.length, 'car ->', mp3.length, 'bytes');
             res.writeHead(200, { ...H, 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store' });
             return res.end(mp3);
           } catch (e) { console.error('tts edge:', e.message); throw new Error('tts edge'); }
