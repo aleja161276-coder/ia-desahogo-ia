@@ -1,6 +1,6 @@
 // Proxy de IA de Desahogo (Gemini, plan gratuito). Tu clave NUNCA va en la página: queda aquí, en Render.
 //   POST /      -> chat   {prompt, lang}  ->  {text}
-//   POST /tts   -> voz    {text, lang}    ->  audio MP3 con UNA voz neuronal fija (gratis, sin tope diario): es-CO-SalomeNeural en español
+//   POST /tts   -> voz    {text, lang}    ->  audio MP3 con UNA voz neuronal fija (gratis, sin tope diario): es-US-PalomaNeural en español
 //   GET  /      -> {"ok":true}
 // Variables en Render: GEMINI_API_KEY (obligatoria), ALLOW_ORIGIN (tu página), y opcionales:
 //   TTS_ENGINE (edge = por defecto, gratis | gemini = voz de Gemini, 10 audios/día en plan gratis), VOICE_ES, VOICE_EN..., VOICE_RATE, VOICE_PITCH,
@@ -23,7 +23,7 @@ const MAX_TTS = +process.env.MAX_TTS_PER_HOUR || 60;
 const TTS_ENGINE = process.env.TTS_ENGINE || 'edge';
 let edge = null;
 try { edge = require('msedge-tts'); } catch (e) { console.error('msedge-tts no está instalado:', e.message); }
-const EDGE_VOICES = { es: 'es-CO-SalomeNeural', en: 'en-US-JennyNeural', zh: 'zh-CN-XiaoxiaoNeural', ar: 'ar-SA-ZariyahNeural', hi: 'hi-IN-SwaraNeural', ru: 'ru-RU-SvetlanaNeural' };
+const EDGE_VOICES = { es: 'es-US-PalomaNeural', en: 'en-US-JennyNeural', zh: 'zh-CN-XiaoxiaoNeural', ar: 'ar-SA-ZariyahNeural', hi: 'hi-IN-SwaraNeural', ru: 'ru-RU-SvetlanaNeural' };
 const EDGE_RATE = process.env.VOICE_RATE || '-6%';    // un poco más pausada
 const EDGE_PITCH = process.env.VOICE_PITCH || '+3%';  // un poco más clara/joven
 const xmlEsc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
@@ -136,11 +136,13 @@ http.createServer((req, res) => {
         const g = await fetch(`${BASE}/models/${model}:generateContent`, {
           method: 'POST',
           headers: { 'x-goog-api-key': GKEY, 'content-type': 'application/json' },
-          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 500 } })
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 2048 } })
         });
         const gj = await g.json();
         if (g.ok) {
           text = ((gj.candidates && gj.candidates[0] && gj.candidates[0].content.parts) || []).map(c => c.text || '').join('');
+          const fin = gj.candidates && gj.candidates[0] && gj.candidates[0].finishReason;
+          if (text && fin === 'MAX_TOKENS') { const k = Math.max(text.lastIndexOf('. '), text.lastIndexOf('? '), text.lastIndexOf('! '), text.lastIndexOf('.'), text.lastIndexOf('?'), text.lastIndexOf('!')); if (k > 20) text = text.slice(0, k + 1); console.error('chat cortado por límite, recortado a la última frase'); }
           if (text) break;
           continue;
         }
