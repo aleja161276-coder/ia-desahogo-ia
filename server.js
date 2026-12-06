@@ -38,7 +38,7 @@ http.createServer((req, res) => {
       if (!GKEY) throw new Error('falta GEMINI_API_KEY');
       const body = JSON.parse(d);
       if (isTts) {
-        const text = String(body.text || '').replace(/\s+/g, ' ').trim().slice(0, 500);
+        const text = String(body.text || '').replace(/\s+/g, ' ').trim().slice(0, 900);
         if (!text) throw new Error('texto vacío');
         const r = await fetch(`${BASE}/interactions`, {
           method: 'POST',
