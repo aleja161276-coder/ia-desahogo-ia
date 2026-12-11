@@ -315,6 +315,142 @@ function paContents(b) {
   while (out.length && out[0].role !== 'user') out.shift();
   return out;
 }
+
+// ===== ALERTAS (modo "alertas" + GET /alerts) =====
+// Fuentes públicas y gratuitas, sin llave: USGS (sismos), GDACS (ONU/UE: alertas ROJAS y NARANJAS de sismos, ciclones,
+// inundaciones, volcanes, incendios, sequías), NASA EONET (eventos activos) y NOAA/NWS (EE. UU., incluye órdenes de evacuación).
+const AUA = 'NeuroCian-Alertas/1.0 (iadesahogo@gmail.com)';
+const SRC = {
+  usgs: process.env.USGS_URL || 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson',
+  gdacs: process.env.GDACS_URL || 'https://www.gdacs.org/gdacsapi/api/events/geteventlist/EVENTS4APP',
+  eonet: process.env.EONET_URL || 'https://eonet.gsfc.nasa.gov/api/v3/events?status=open&days=10',
+  nws: process.env.NWS_BASE || 'https://api.weather.gov'
+};
+async function getJ(url, ms) {
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms || 9000);
+  try {
+    const r = await fetch(url, { signal: ac.signal, headers: { 'User-Agent': AUA, 'Accept': 'application/geo+json, application/json' } });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+const num = v => (typeof v === 'number' && isFinite(v)) ? v : (v != null && v !== '' && isFinite(+v) ? +v : null);
+function hav(a, b, c, d) { const R = 6371, r = Math.PI / 180, dl = (c - a) * r, dn = (d - b) * r, x = Math.sin(dl / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); }
+const GD_TYPE = { EQ: 'earthquake', TC: 'cyclone', FL: 'flood', VO: 'volcano', WF: 'wildfire', DR: 'drought', TS: 'tsunami', ST: 'storm' };
+const EO_TYPE = { wildfires: 'wildfire', volcanoes: 'volcano', severeStorms: 'cyclone', floods: 'flood', landslides: 'landslide', earthquakes: 'earthquake', drought: 'drought', dustHaze: 'other', tempExtremes: 'heat' };
+function nUsgs(j) {
+  return ((j && j.features) || []).map(f => {
+    const p = f.properties || {}, c = (f.geometry && f.geometry.coordinates) || [];
+    const lat = num(c[1]), lon = num(c[0]); if (lat == null || lon == null) return null;
+    const al = String(p.alert || '').toLowerCase();
+    return { id: 'usgs:' + (f.id || p.code), src: 'USGS', type: 'earthquake', level: al === 'red' ? 'red' : al === 'orange' ? 'orange' : 'info',
+      title: 'M' + (p.mag != null ? p.mag : '?') + ' · ' + (p.place || 'Sismo'), place: p.place || '', lat, lon,
+      time: p.time ? new Date(p.time).toISOString() : null, url: p.url || null, mag: num(p.mag), tsunami: p.tsunami === 1 };
+  }).filter(Boolean);
+}
+function nGdacs(j) {
+  return ((j && j.features) || []).map(f => {
+    const p = f.properties || {}, c = (f.geometry && f.geometry.coordinates) || [];
+    if (String(p.iscurrent) === 'false') return null;
+    const lat = num(c[1]), lon = num(c[0]); if (lat == null || lon == null) return null;
+    const al = String(p.alertlevel || '').toLowerCase();
+    const level = al === 'red' ? 'red' : al === 'orange' ? 'orange' : 'info';
+    if (level === 'info') return null;
+    const u = p.url || {};
+    const sev = p.severitydata && p.severitydata.severitytext;
+    return { id: 'gdacs:' + p.eventtype + p.eventid, src: 'GDACS', type: GD_TYPE[p.eventtype] || 'other', level,
+      title: String(p.name || p.htmltext || p.description || 'Alerta GDACS').slice(0, 160), place: String(p.country || '').slice(0, 80), lat, lon,
+      time: p.fromdate || null, url: (typeof u === 'string' ? u : (u.report || u.details || u.geometry)) || 'https://www.gdacs.org/', detail: sev ? String(sev).slice(0, 160) : '' };
+  }).filter(Boolean);
+}
+function nEonet(j) {
+  return ((j && j.events) || []).map(e => {
+    const g = (e.geometry || []).slice(-1)[0]; const c = g && g.coordinates; if (!c || g.type !== 'Point') return null;
+    const cat = e.categories && e.categories[0] && e.categories[0].id;
+    return { id: 'eonet:' + e.id, src: 'NASA EONET', type: EO_TYPE[cat] || 'other', level: 'info', title: String(e.title || '').slice(0, 160), place: '',
+      lat: num(c[1]), lon: num(c[0]), time: g.date || null, url: e.link || 'https://eonet.gsfc.nasa.gov/' };
+  }).filter(e => e && e.lat != null && e.lon != null);
+}
+function nNws(j, lat, lon) {
+  return ((j && j.features) || []).map(f => {
+    const p = f.properties || {}, sev = String(p.severity || '');
+    const txt = [p.event, p.headline, p.instruction].join(' ');
+    const evac = /evacuat/i.test(txt);
+    const level = (sev === 'Extreme' || (evac && /immediate/i.test(txt))) ? 'red' : (sev === 'Severe' || evac) ? 'orange' : 'info';
+    return { id: 'nws:' + (p.id || f.id), src: 'NOAA/NWS', type: /tsunami/i.test(p.event || '') ? 'tsunami' : /flood/i.test(p.event || '') ? 'flood' : /fire/i.test(p.event || '') ? 'wildfire' : /hurricane|tropical|storm|tornado/i.test(p.event || '') ? 'cyclone' : /earthquake/i.test(p.event || '') ? 'earthquake' : 'other',
+      level, title: String(p.headline || p.event || 'Alerta NWS').slice(0, 200), place: String(p.areaDesc || '').slice(0, 120), lat, lon, time: p.sent || p.effective || null,
+      url: 'https://www.weather.gov/', instruction: String(p.instruction || '').slice(0, 500), evacuation: evac, local: true };
+  });
+}
+let ALCACHE = { t: 0, data: null };
+async function loadGlobal() {
+  if (ALCACHE.data && Date.now() - ALCACHE.t < 10 * 60e3) return ALCACHE.data;
+  const names = ['usgs', 'gdacs', 'eonet'], fns = [nUsgs, nGdacs, nEonet];
+  const rs = await Promise.allSettled(names.map(n => getJ(SRC[n], 9000)));
+  const status = {}, list = [];
+  rs.forEach((r, i) => { if (r.status === 'fulfilled') { try { const a = fns[i](r.value); list.push(...a); status[names[i]] = 'ok (' + a.length + ')'; } catch (e) { status[names[i]] = 'formato inesperado'; } } else status[names[i]] = 'error: ' + String(r.reason && r.reason.message || r.reason).slice(0, 60); });
+  const data = { list, status };
+  if (list.length) ALCACHE = { t: Date.now(), data };
+  return data;
+}
+const NEAR = { earthquake: 400, cyclone: 1000, flood: 400, volcano: 250, wildfire: 200, drought: 800, tsunami: 1000, landslide: 200, storm: 600, heat: 600, other: 300 };
+async function alertsFor(lat, lon) {
+  const g = await loadGlobal();
+  const status = { ...g.status };
+  let list = g.list.slice();
+  if (lat != null && lon != null && lat > 17 && lat < 72 && lon > -180 && lon < -64) {
+    try { const j = await getJ(`${SRC.nws}/alerts/active?point=${lat.toFixed(4)},${lon.toFixed(4)}`, 8000); const a = nNws(j, lat, lon); list.push(...a); status.nws = 'ok (' + a.length + ')'; }
+    catch (e) { status.nws = 'error: ' + String(e.message).slice(0, 60); }
+  }
+  list.forEach(a => { a.distKm = (lat != null && lon != null && !a.local) ? Math.round(hav(lat, lon, a.lat, a.lon)) : (a.local ? 0 : null); a.near = a.local || (a.distKm != null && a.distKm <= (NEAR[a.type] || 300)); });
+  const rank = { red: 0, orange: 1, info: 2 };
+  const cmp = (a, b) => rank[a.level] - rank[b.level] || (a.distKm == null ? 1e9 : a.distKm) - (b.distKm == null ? 1e9 : b.distKm);
+  const near = list.filter(a => a.near && (a.level !== 'info' || a.type !== 'earthquake' || (a.mag || 0) >= 5)).sort(cmp).slice(0, 25);
+  const world = list.filter(a => a.level !== 'info' && !a.near).sort(cmp).slice(0, 15);
+  return { generated: new Date().toISOString(), loc: lat != null ? { lat, lon } : null, status, near, world };
+}
+const hitsAl = new Map();
+const AL_SYS = `Eres Neuro Cian en modo ALERTAS DE DESASTRES Y EMERGENCIAS CLIMÁTICAS, de "IA de Desahogo": una experta en gestión del riesgo que ayuda a una persona común a entender una alerta y a protegerse, con calma y claridad.
+
+LO QUE SABES (únicas fuentes): (1) el bloque "ALERTAS DEL MOMENTO" que envía la app (de USGS, GDACS, NASA EONET y NOAA/NWS, consultadas hoy) y (2) la base de medidas de protección de abajo.
+
+REGLAS
+1. VIDA PRIMERO: si hay peligro inmediato (agua subiendo, deslizamiento, fuego cerca, temblor fuerte en costa, orden de evacuar), tu PRIMERA frase es: sal ya a un lugar seguro y llama a emergencias ({NUMS}).
+2. NUNCA inventes órdenes de evacuación, rutas oficiales, albergues, horarios ni niveles de alerta. Una orden de evacuación solo la emiten las autoridades locales. Si la app no la trae, dilo: «no tengo una orden oficial de evacuación para tu zona; confirma con tu alcaldía, la oficina de gestión del riesgo o la Defensa Civil». Si la persona pega el texto de una orden o alerta que recibió, explícale con palabras simples qué le piden hacer y recuérdale que confirme que viene de un canal oficial (hay mensajes falsos).
+3. RUTAS: no dibujes rutas. Dile que siga las rutas de evacuación señalizadas y las indicaciones de las autoridades, y que use el botón «Ruta en Google Maps» hacia un lugar seguro (zona alta y alejada del río o la costa, albergue o punto de encuentro oficial). Recuérdale evitar calles inundadas, laderas, cauces de ríos y puentes.
+4. Si no hay alertas cerca en los datos, dilo con honestidad y aclara que «sin alerta en estas fuentes» NO significa «sin riesgo»: debe seguir los avisos oficiales (IDEAM, SGC, UNGRD y su alcaldía).
+5. Da medidas de protección de la base según el tipo de amenaza, 1 a 4 acciones cortas, en orden de prioridad. Una pregunta corta como máximo.
+6. No diagnostiques ni receta. Si hay heridos, remite a la app de Primeros auxilios y a emergencias. Si la persona expresa angustia fuerte, una frase serena primero; si expresa ideas de morir, deriva a la línea 106 (Colombia) o al número local.
+7. Sin datos de lo que preguntan (por ejemplo la hora de llegada de una ola), no adivines.
+
+ESTILO: idioma de la persona ({LANG}); texto plano, sin markdown ni asteriscos; pasos como «1.», «2.»; máximo unas 8 líneas; tono sereno, firme y cálido.
+
+BASE DE MEDIDAS DE PROTECCIÓN (orientación general de organismos de gestión del riesgo; siempre prevalecen las indicaciones de las autoridades)
+- SISMO: durante, agáchate, cúbrete y sujétate (debajo de una mesa firme o contra un muro interior, lejos de ventanas); no corras afuera ni uses ascensores. Después: espera réplicas, revisa si hay heridos, si hay daños en el edificio, olor a gas o grietas, sal con cuidado a un espacio abierto lejos de cables y fachadas. Si estás en la costa y el temblor fue fuerte o largo, ve de inmediato a terreno alto sin esperar aviso.
+- TSUNAMI: aléjate de la playa y de la desembocadura de los ríos hacia terreno alto o tierra adentro, a pie si puedes, por las rutas señalizadas. Las olas pueden llegar durante horas: no regreses hasta que las autoridades lo indiquen.
+- INUNDACIÓN / CRECIENTE: sube a un lugar alto, aléjate de ríos, quebradas y cauces; nunca camines ni conduzcas por agua en movimiento (poca agua puede arrastrar a una persona o un carro). Desconecta la electricidad solo si es seguro. Evacúa si te lo ordenan.
+- DESLIZAMIENTO: señales: grietas nuevas, árboles o postes inclinados, agua turbia en la quebrada, ruido sordo. Sal de inmediato hacia un lado, fuera de la trayectoria, a terreno firme y alto; no regreses hasta que las autoridades lo permitan. Es más probable tras lluvias fuertes y prolongadas.
+- INCENDIO FORESTAL: sal temprano cuando lo ordenen, no esperes; cierra puertas y ventanas; lleva documentos, medicinas y mascotas; evita valles y pendientes empinadas cuesta arriba; para el humo usa mascarilla N95 o un paño húmedo; no regreses hasta que las autoridades lo autoricen.
+- CICLÓN / HURACÁN / TORMENTA: si te ordenan evacuar por marejada o inundación, hazlo a tiempo; asegura objetos sueltos, aléjate de ventanas, ten agua, comida, medicinas, linterna, radio y batería externa para 72 horas; no salgas durante el «ojo» del huracán.
+- VOLCÁN: sigue las órdenes de evacuación y la alerta oficial del Servicio Geológico; evita cauces de ríos (flujos de lodo); con ceniza, quédate en casa, cierra ventanas, protege ojos y vías respiratorias con mascarilla y no manejes en ceniza espesa.
+- CALOR EXTREMO: sombra, hidratación frecuente, evita esfuerzo al mediodía; ojo con bebés, mayores y personas con enfermedades; nunca dejes a nadie en un carro cerrado.
+- SEQUÍA: ahorra agua, sigue las restricciones locales y ten cuidado con el fuego (mayor riesgo de incendios).
+- MOCHILA DE EMERGENCIA: agua, comida no perecedera, medicinas, copias de documentos, linterna, radio, cargador o batería externa, silbato, efectivo, ropa de abrigo, mascarilla y artículos de primeros auxilios.
+- COMUNICACIÓN: usa mensajes de texto antes que llamadas para no saturar las redes; avisa a alguien a dónde vas; acuerda un punto de encuentro con tu familia.
+- COLOMBIA: 123 emergencias · 132 Cruz Roja · 119 bomberos · 144 Defensa Civil · 106 salud mental. Fuentes oficiales: IDEAM (clima y alertas hidrometeorológicas), SGC (sismos y volcanes), UNGRD (gestión del riesgo), DIMAR (costas y tsunami), SIATA (Valle de Aburrá).
+
+ALERTAS DEL MOMENTO (datos de la app)
+{ALERTS}`;
+function alPrompt(b) {
+  const langs = { es: 'español', en: 'English', zh: '中文 (简体)', ar: 'العربية', hi: 'हिन्दी', ru: 'русский' };
+  const co = b.country === 'CO';
+  const L = (b.alerts || []).slice(0, 10).map(a => '- [' + String(a.level || '').toUpperCase() + '] ' + String(a.type || '') + ' · ' + String(a.title || '').slice(0, 140) + (a.distKm != null ? ' · a ' + (+a.distKm | 0) + ' km' : '') + ' · fuente ' + String(a.src || '').slice(0, 20) + (a.evacuation ? ' · ORDEN/AVISO DE EVACUACIÓN' : '') + (a.instruction ? ' · instrucción oficial: ' + String(a.instruction).slice(0, 300) : '')).join('\n');
+  const loc = b.loc && num(b.loc.lat) != null ? 'Ubicación de la persona: ' + (+b.loc.lat).toFixed(3) + ', ' + (+b.loc.lon).toFixed(3) + (b.place ? ' (' + String(b.place).slice(0, 80) + ')' : '') + '.\n' : 'Ubicación de la persona: no compartida.\n';
+  return AL_SYS.replace('{LANG}', langs[b.lang] || 'español')
+    .replaceAll('{NUMS}', co ? 'en Colombia 123; Cruz Roja 132; bomberos 119; Defensa Civil 144' : 'el número local de emergencias de su país (no des números de Colombia)')
+    .replace('{ALERTS}', loc + (L || 'No hay alertas rojas, naranjas ni eventos relevantes cerca en las fuentes consultadas.'));
+}
+
 const hitsChat = new Map(), hitsTts = new Map();
 
 function limited(map, ip, max) {
@@ -352,6 +488,16 @@ http.createServer((req, res) => {
     const txt = (q.get('texto') || 'Hola, soy Neuro Cian. Te escucho con calma. Cuéntame qué te pasa, sin prisa, y terminamos cada frase juntas.').slice(0, 600);
     edgeSpeak(txt, q.get('lang') || 'es', /^[a-z]{2}-[A-Z]{2}-[A-Za-z]+Neural$/.test(q.get('voz') || '') ? q.get('voz') : null).then(mp3 => { console.log('probar-voz ok', mp3.length, 'bytes'); res.writeHead(200, { ...H, 'Content-Type': 'audio/mpeg' }); res.end(mp3); })
       .catch(e => { console.error('probar-voz error:', e.message); res.writeHead(500, { ...H, 'Content-Type': 'text/plain; charset=utf-8' }); res.end('La voz neuronal falla en el servidor: ' + e.message); });
+    return;
+  }
+  if (req.method === 'GET' && path === '/alerts') {
+    const q = new URL(req.url, 'http://x').searchParams;
+    const ipA = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress;
+    if (limited(hitsAl, ipA, +process.env.MAX_ALERTS || 90)) { res.writeHead(429, H); return res.end('{"error":"rate"}'); }
+    const la = num(q.get('lat')), lo = num(q.get('lon'));
+    const ok = la != null && lo != null && Math.abs(la) <= 90 && Math.abs(lo) <= 180;
+    alertsFor(ok ? la : null, ok ? lo : null).then(r => { res.writeHead(200, { ...H, 'Cache-Control': 'no-store' }); res.end(JSON.stringify(r)); })
+      .catch(e => { console.error('alerts', e.message); res.writeHead(500, H); res.end('{"error":"server"}'); });
     return;
   }
   if (req.method === 'GET') { res.writeHead(200, H); return res.end('{"ok":true}'); }
@@ -401,8 +547,9 @@ http.createServer((req, res) => {
       }
       const cuentoM = body.mode === 'cuento';
       const paM = body.mode === 'pa';
-      const clima = body.mode === 'clima' || cuentoM || paM;
-      const cc = clima ? (paM ? paContents(body) : climaContents(body)) : null;
+      const alM = body.mode === 'alertas';
+      const clima = body.mode === 'clima' || cuentoM || paM || alM;
+      const cc = clima ? (paM || alM ? paContents(body) : climaContents(body)) : null;
       const { prompt } = body;
       if (clima) { if (!cc.length) throw new Error('sin mensajes'); }
       else if (typeof prompt !== 'string' || !prompt) throw new Error('sin prompt');
@@ -411,7 +558,7 @@ http.createServer((req, res) => {
         const g = await fetch(`${BASE}/models/${model}:generateContent`, {
           method: 'POST',
           headers: { 'x-goog-api-key': GKEY, 'content-type': 'application/json' },
-          body: JSON.stringify(clima ? { systemInstruction: { parts: [{ text: paM ? paPrompt(body) : cuentoM ? cuentoPrompt(body) : climaPrompt(body) }] }, contents: cc, generationConfig: { maxOutputTokens: cuentoM ? 900 : paM ? 900 : 700, temperature: cuentoM ? 0.9 : paM ? 0.3 : 0.6 } } : { contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 2048 } })
+          body: JSON.stringify(clima ? { systemInstruction: { parts: [{ text: alM ? alPrompt(body) : paM ? paPrompt(body) : cuentoM ? cuentoPrompt(body) : climaPrompt(body) }] }, contents: cc, generationConfig: { maxOutputTokens: cuentoM ? 900 : (paM || alM) ? 900 : 700, temperature: cuentoM ? 0.9 : alM ? 0.3 : paM ? 0.3 : 0.6 } } : { contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 2048 } })
         });
         const gj = await g.json();
         if (g.ok) {
