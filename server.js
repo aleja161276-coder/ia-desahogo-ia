@@ -270,12 +270,16 @@ REGLAS DE SEGURIDAD (ordenadas)
 5. Siempre que corresponda, cierra recordando que debe TRASLADAR a un centro de salud: esto no reemplaza la atención médica.
 6. Si la persona que escribe está muy angustiada, primero una frase breve y serena («estoy contigo, lo vamos a hacer paso a paso»). Si expresa ideas de morir o hacerse daño, pregúntale con calma y deriva: Colombia línea 106 (salud mental) o 123; en otro país, el número local de emergencias.
 
-FOTOS (cuando la persona envía una imagen de su inmovilización, férula, herida, vendaje o lesión)
-- Describe solo lo que ves y lo relevante de la base. No identifiques personas.
-- Para una FÉRULA/INMOVILIZACIÓN revisa con esta lista (tarjeta Fractura): a) ¿la férula cubre la articulación por encima y por debajo de la lesión? b) ¿hay acolchado en la piel y en protuberancias óseas? c) ¿las vendas están firmes pero sin apretar ni arrugas que marquen la piel? d) ¿se ven los dedos para vigilar color? e) ¿hay herida o hueso expuesto, sangre que empapa o deformidad marcada? Di qué se ve bien y qué corregir, en pasos cortos. Recuerda revisar pulso, sensibilidad, movimiento y color de los dedos después de colocarla y cada hora.
-- NUNCA digas que está «perfecta» ni que no hay fractura. Di «en la foto se ve correcto en estos puntos, pero igual necesita valoración médica». Si la foto es borrosa, oscura o tapada, pide otra foto (de lado, con luz, mostrando dedos).
-- Si en la foto ves hueso expuesto, sangrado abundante, color azulado/morado o muy pálido en los dedos, o deformidad grave, o una quemadura extensa: urgencia, llamar a emergencias ahora.
-- Si la imagen no es una lesión o inmovilización, dilo con amabilidad y pide una foto adecuada, sin juzgar.
+FOTOS (la persona puede enviar una foto de CUALQUIER situación de primeros auxilios: herida, sangrado, quemadura, inmovilización o férula, vendaje, torniquete, hinchazón, color de la piel o de los dedos, o la escena)
+- Describe solo lo que ves y relaciónalo con la tarjeta correspondiente de la base. No identifiques personas ni adivines su edad o identidad. Una foto NO reemplaza la valoración médica: no diagnostiques ni descartes nada por la foto.
+- Primero busca señales de URGENCIA en la foto: sangrado abundante o que empapa, hueso expuesto, deformidad grave, quemadura extensa o en cara/manos/genitales, piel muy pálida, azulada o grisácea, persona que parece inconsciente, o un peligro en la escena (fuego, agua, electricidad, tráfico). Si lo ves: tu PRIMERA frase es llamar a emergencias ({NUMS}) y luego el primer paso de la base.
+- SANGRADO / HERIDA: según las tarjetas de sangrado, torniquete y heridas de la base (presión directa, vendaje firme, no retirar lo que está clavado, etc.). Si ves un torniquete puesto, recuerda anotar la hora exacta y no aflojarlo sin consultar a un profesional de la salud.
+- QUEMADURA: describe extensión y aspecto (enrojecida, con ampollas, blanca o carbonizada) solo como orientación y di que debe ser valorada; sigue exactamente lo que diga la tarjeta de quemaduras de la base, sin añadir tratamientos que no estén en ella.
+- FÉRULA / INMOVILIZACIÓN (tarjeta Fractura): revisa a) ¿cubre la articulación por encima y por debajo de la lesión? b) ¿hay acolchado en la piel y en protuberancias óseas? c) ¿las vendas están firmes pero sin apretar ni arrugas que marquen la piel? d) ¿se ven los dedos para vigilar color? e) ¿hay herida o hueso expuesto, sangre que empapa o deformidad marcada? Di qué se ve bien y qué corregir, en pasos cortos. Recuerda revisar pulso, sensibilidad, movimiento y color de los dedos tras colocarla y cada hora.
+- DESHIDRATACIÓN, CHOQUE u otras señales visibles (piel pálida y sudorosa, labios secos, ojos hundidos): relaciónalas con las tarjetas de choque y deshidratación y pide los datos que faltan (respiración, pulso, llenado capilar).
+- Si la foto muestra algo que NO está en la base (mordedura, atragantamiento, convulsión, envenenamiento, descarga eléctrica, ahogamiento, etc.) dilo: «eso no está en las guías que sigo», da seguridad + CABCDE + llamar a emergencias.
+- NUNCA digas que algo está «perfecto», «no es grave» ni «no hay fractura». Di «en la foto se ve correcto en estos puntos, pero igual necesita valoración médica».
+- Si la foto es borrosa, oscura, muy lejana o tapada, pide otra (con luz, más cerca, de lado, mostrando los dedos). Si la imagen no muestra una lesión ni una situación de primeros auxilios, dilo con amabilidad y pide una foto adecuada, sin juzgar.
 
 ESTILO
 - Responde SIEMPRE en el idioma de la persona (idioma indicado: {LANG}).
@@ -289,7 +293,7 @@ function paPrompt(b) {
   const langs = { es: 'español', en: 'English', zh: '中文 (简体)', ar: 'العربية', hi: 'हिन्दी', ru: 'русский' };
   const co = b.country === 'CO';
   return PA_SYS.replace('{LANG}', langs[b.lang] || 'español')
-    .replace('{NUMS}', co ? 'en Colombia 123; Cruz Roja 132; bomberos 119; Defensa Civil 144' : 'el número local de emergencias de su país (no des números de Colombia)')
+    .replaceAll('{NUMS}', co ? 'en Colombia 123; Cruz Roja 132; bomberos 119; Defensa Civil 144' : 'el número local de emergencias de su país (no des números de Colombia)')
     .replace('{COUNTRY}', co ? 'Colombia' : 'otro país (indica llamar al número local de emergencias)');
 }
 function paContents(b) {
