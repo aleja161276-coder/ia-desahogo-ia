@@ -3,6 +3,8 @@
 //   POST /      -> modo clima {mode:'clima', lang, hazard, country, messages:[{role,text}]} -> {text}  (agente de emergencias climáticas)
 //   POST /      -> modo primeros auxilios {mode:'pa', lang, country, messages:[{role,text,img?(base64 jpeg)}]} -> {text}  (guía paso a paso con foto)
 //   POST /      -> modo cuento {mode:'cuento', lang, child:{name,age,theme}, messages:[{role:'user',text:'Crea el cuento'}]} -> {text}
+//   POST /      -> modo derechos humanos {mode:'dh', lang, country, want?, messages:[{role,text,files?:[{mime,data(base64)}]}]} -> {respuesta,faltan,documento,fuentes}  (solo con la base kb_dh.json)
+//   GET  /science -> artículos del autor en allatra.media (solo esa página): resúmenes en español + enlace original (se revisa cada 6 h)
 //   POST /tts   -> voz    {text, lang}    ->  audio MP3 con UNA voz neuronal fija (gratis, sin tope diario): es-US-PalomaNeural en español
 //   GET  /      -> {"ok":true}
 // Variables en Render: GEMINI_API_KEY (obligatoria), ALLOW_ORIGIN (tu página), y opcionales:
@@ -11,6 +13,8 @@
 //   Voz propia y estable de Neuro Cian: pon ADMIN_TOKEN (una palabra secreta) y abre  /crear-voz?token=TU_PALABRA  una sola vez;
 //   copia el id (voice_...) que aparece y ponlo en GEMINI_VOICE. Opcional: VOICE_PROMPT (descripción de la voz).
 const http = require('http');
+let SCI = null; try { SCI = require('./sci'); } catch (e) { console.error('sci.js no cargó:', e.message); }
+let DH = null; try { DH = require('./dh'); } catch (e) { console.error('dh.js no cargó:', e.message); }
 const GKEY = process.env.GEMINI_API_KEY;
 const ORIGIN = process.env.ALLOW_ORIGIN || '*';
 const BASE = process.env.GEMINI_BASE || 'https://generativelanguage.googleapis.com/v1beta';
@@ -316,6 +320,21 @@ function paContents(b) {
   return out;
 }
 
+
+// ===== Neuro Cian científica: genera el resumen con Gemini (JSON) =====
+async function sciGen(sys, user) {
+  for (const model of MODELS) {
+    const g = await fetch(`${BASE}/models/${model}:generateContent`, { method: 'POST', headers: { 'x-goog-api-key': GKEY, 'content-type': 'application/json' },
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { maxOutputTokens: 2000, temperature: 0.2, responseMimeType: 'application/json' } }) });
+    const gj = await g.json();
+    if (g.ok) { const t = ((gj.candidates && gj.candidates[0] && gj.candidates[0].content.parts) || []).map(c => c.text || '').join(''); if (t) return t; continue; }
+    if (![429, 500, 503, 504].includes(g.status)) break;
+    await sleep(800);
+  }
+  throw new Error('sin respuesta de Gemini');
+}
+if (SCI) { setTimeout(() => SCI.refresh(sciGen, false).catch(e => console.error('sci', e.message)), 15000); setInterval(() => SCI.refresh(sciGen, true).catch(e => console.error('sci', e.message)), 6 * 3600e3); }
+const hitsSci = new Map();
 // ===== ALERTAS (modo "alertas" + GET /alerts) =====
 // Fuentes públicas y gratuitas, sin llave: USGS (sismos), GDACS (ONU/UE: alertas ROJAS y NARANJAS de sismos, ciclones,
 // inundaciones, volcanes, incendios, sequías), NASA EONET (eventos activos) y NOAA/NWS (EE. UU., incluye órdenes de evacuación).
@@ -490,6 +509,13 @@ http.createServer((req, res) => {
       .catch(e => { console.error('probar-voz error:', e.message); res.writeHead(500, { ...H, 'Content-Type': 'text/plain; charset=utf-8' }); res.end('La voz neuronal falla en el servidor: ' + e.message); });
     return;
   }
+  if (req.method === 'GET' && path === '/science') {
+    const ipS = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress;
+    if (limited(hitsSci, ipS, +process.env.MAX_SCI || 120)) { res.writeHead(429, H); return res.end('{"error":"rate"}'); }
+    if (!SCI) { res.writeHead(500, H); return res.end('{"error":"server"}'); }
+    SCI.refresh(sciGen, false).catch(e => console.error('sci', e.message));
+    res.writeHead(200, { ...H, 'Cache-Control': 'no-store' }); return res.end(JSON.stringify(SCI.view()));
+  }
   if (req.method === 'GET' && path === '/alerts') {
     const q = new URL(req.url, 'http://x').searchParams;
     const ipA = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress;
@@ -506,7 +532,7 @@ http.createServer((req, res) => {
   const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress;
   const isTts = path === '/tts';
   if (limited(isTts ? hitsTts : hitsChat, ip, isTts ? MAX_TTS : MAX_CHAT)) { res.writeHead(429, H); return res.end('{"error":"rate"}'); }
-  let d = ''; req.on('data', c => { d += c; if (d.length > 3000000) req.destroy(); });
+  let d = ''; req.on('data', c => { d += c; if (d.length > 6500000) req.destroy(); });
   req.on('end', async () => {
     try {
       if (!GKEY) throw new Error('falta GEMINI_API_KEY');
@@ -544,6 +570,25 @@ http.createServer((req, res) => {
         if (!b64) { console.error('tts sin audio', JSON.stringify(j).slice(0, 300)); throw new Error('sin audio'); }
         res.writeHead(200, { ...H, 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' });
         return res.end(Buffer.from(b64, 'base64'));
+      }
+      if (body.mode === 'dh') {
+        if (!DH) throw new Error('dh no disponible');
+        const bd = DH.build(body);
+        if (!bd.contents.length) throw new Error('sin mensajes');
+        let raw = null;
+        for (const model of MODELS) {
+          const g = await fetch(`${BASE}/models/${model}:generateContent`, {
+            method: 'POST', headers: { 'x-goog-api-key': GKEY, 'content-type': 'application/json' },
+            body: JSON.stringify({ systemInstruction: { parts: [{ text: bd.system }] }, contents: bd.contents, generationConfig: { maxOutputTokens: 6000, temperature: 0.2, responseMimeType: 'application/json' } })
+          });
+          const gj = await g.json();
+          if (g.ok) { raw = ((gj.candidates && gj.candidates[0] && gj.candidates[0].content.parts) || []).map(c => c.text || '').join(''); if (raw) break; continue; }
+          console.error('dh', model, g.status, JSON.stringify(gj).slice(0, 200));
+          if (![429, 500, 503, 504].includes(g.status)) break;
+          await sleep(600);
+        }
+        if (!raw) throw new Error('dh sin respuesta');
+        res.writeHead(200, H); return res.end(JSON.stringify(DH.finish(raw, bd.chunks)));
       }
       const cuentoM = body.mode === 'cuento';
       const paM = body.mode === 'pa';
