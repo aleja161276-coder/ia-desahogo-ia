@@ -1,0 +1,78 @@
+{
+ "docs": [
+  "OCDE (2022). Perspectivas globales de los plásticos (Global Plastics Outlook), resumen ejecutivo",
+  "Cambio Climático de la ONU / CMNUCC (6 mar 2024). A New Plastics Economy is Needed to Protect the Climate",
+  "Royer, Ferrón, Wilson y Karl (2018). Production of methane and ethylene from plastic in the environment. PLOS ONE 13(8): e0200574",
+  "Universidad de Hawái en Mānoa (1 ago 2018). Degrading plastics revealed as source of greenhouse gases",
+  "Andrady et al. (2022). Oxidation and fragmentation of plastics in a changing environment; from UV-radiation to biological degradation. Science of the Total Environment, DOI 10.1016/j.scitotenv.2022.158022"
+ ],
+ "urls": [
+  "https://read.oecd.org/10.1787/de747aef-en",
+  "https://unfccc.int/node/637280",
+  "https://doi.org/10.1371/journal.pone.0200574",
+  "https://www.hawaii.edu/news/article.php?aId=9407",
+  "https://doi.org/10.1016/j.scitotenv.2022.158022"
+ ],
+ "chunks": [
+  {
+   "id": 1,
+   "d": 0,
+   "p": "",
+   "t": "Producción y residuos de plástico (OCDE 2022, datos de 2019): la producción de plásticos pasó de 234 millones de toneladas (Mt) en 2000 a 460 Mt en 2019. Los residuos plásticos pasaron de 156 Mt en 2000 a 353 Mt en 2019. La OCDE señala que el mundo produce el doble de residuos plásticos que hace dos décadas."
+  },
+  {
+   "id": 2,
+   "d": 0,
+   "p": "",
+   "t": "Destino de los residuos plásticos (OCDE 2022, datos de 2019): tras las pérdidas en el reciclaje, solo el 9% de los residuos plásticos se reciclaba finalmente; el 19% se incineraba; casi el 50% iba a rellenos sanitarios; y el 22% restante terminaba en vertido incontrolado, quema a cielo abierto o fuga al ambiente."
+  },
+  {
+   "id": 3,
+   "d": 0,
+   "p": "",
+   "t": "Fuga al ambiente (OCDE 2022): en 2019 se filtraron al ambiente 22 Mt de plástico; el 88% eran macroplásticos y el 12% microplásticos. En ese año 6,1 Mt llegaron a ríos, lagos y océano. El informe estima acumulados de 109 Mt en ríos y 30 Mt en el océano."
+  },
+  {
+   "id": 4,
+   "d": 0,
+   "p": "",
+   "t": "Plástico y gases de efecto invernadero (OCDE 2022): en 2019 los plásticos generaron 1.800 millones de toneladas de emisiones de gases de efecto invernadero (1,8 mil millones de t), el 3,4% de las emisiones globales, considerando todo su ciclo de vida. Cerca del 90% provino de la producción y conversión de los plásticos a partir de combustibles fósiles."
+  },
+  {
+   "id": 5,
+   "d": 1,
+   "p": "",
+   "t": "Plástico y clima (Cambio Climático de la ONU, 2024): la producción, el uso y la gestión de los residuos de los plásticos generan cerca del 4% de las emisiones globales de gases de efecto invernadero. La industria del plástico es descrita como la fuente de gases de efecto invernadero industriales de más rápido crecimiento del mundo."
+  },
+  {
+   "id": 6,
+   "d": 1,
+   "p": "",
+   "t": "Proyección (Cambio Climático de la ONU, 2024): si todo sigue igual (escenario business-as-usual), los plásticos podrían representar hasta el 19% de las emisiones globales de gases de efecto invernadero en 2040. Con el presupuesto de carbono limitado, esas emisiones harían inalcanzable la meta de 1,5 °C del Acuerdo de París."
+  },
+  {
+   "id": 7,
+   "d": 2,
+   "p": "",
+   "t": "Plásticos que emiten gases al degradarse (Royer et al., 2018, PLOS ONE): al exponerse a la luz solar, plásticos comunes liberan metano y etileno, gases con efecto sobre el clima. Se probaron policarbonato, acrílico, polipropileno, PET, poliestireno, polietileno de alta densidad (HDPE) y de baja densidad (LDPE). El polietileno de baja densidad, usado en bolsas plásticas, fue el que más metano y etileno emitió."
+  },
+  {
+   "id": 8,
+   "d": 3,
+   "p": "",
+   "t": "Detalles del estudio de Hawái (2018): las tasas de emisión de pellets vírgenes de LDPE aumentaron a lo largo de un experimento de 212 días, lo que los investigadores atribuyeron a la fotodegradación y al agrietamiento de la superficie. El LDPE recogido en el océano también emitió gases bajo el sol. Una vez que la luz solar inició las emisiones, estas continuaron en la oscuridad. Los microplásticos podrían acelerar aún más la producción de gases. El investigador David Karl señaló que esta fuente aún no está contabilizada en los ciclos globales de metano y etileno."
+  },
+  {
+   "id": 9,
+   "d": 4,
+   "p": "",
+   "t": "Clima y fragmentación (Andrady et al., 2022): el calentamiento acelera la fotooxidación de los plásticos y con ello su fragmentación (en piezas más pequeñas). Los efectos combinados de calentamiento, ozono y radiación UV hacen imposible, según los autores, predecir de forma fiable a escala global cuánto tiempo persisten los plásticos."
+  },
+  {
+   "id": 10,
+   "d": 0,
+   "p": "",
+   "t": "Límites de lo que sabemos: las fuentes cargadas hablan de cifras globales. No incluyen datos específicos de Colombia ni de otro país, ni instrucciones de manejo de residuos del hogar."
+  }
+ ]
+}

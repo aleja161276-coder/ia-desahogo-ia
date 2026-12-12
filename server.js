@@ -3,6 +3,7 @@
 //   POST /      -> modo clima {mode:'clima', lang, hazard, country, messages:[{role,text}]} -> {text}  (agente de emergencias climáticas)
 //   POST /      -> modo primeros auxilios {mode:'pa', lang, country, messages:[{role,text,img?(base64 jpeg)}]} -> {text}  (guía paso a paso con foto)
 //   POST /      -> modo cuento {mode:'cuento', lang, child:{name,age,theme}, messages:[{role:'user',text:'Crea el cuento'}]} -> {text}
+//   POST /      -> modo ecológica {mode:'eco', lang, messages:[{role,text}]} -> {respuesta,fuentes}  (solo con kb_eco.json)
 //   POST /      -> modo derechos humanos {mode:'dh', lang, country, want?, messages:[{role,text,files?:[{mime,data(base64)}]}]} -> {respuesta,faltan,documento,fuentes}  (solo con la base kb_dh.json)
 //   GET  /science -> artículos del autor en allatra.media (solo esa página): resúmenes en español + enlace original (se revisa cada 6 h)
 //   POST /tts   -> voz    {text, lang}    ->  audio MP3 con UNA voz neuronal fija (gratis, sin tope diario): es-US-PalomaNeural en español
@@ -14,6 +15,7 @@
 //   copia el id (voice_...) que aparece y ponlo en GEMINI_VOICE. Opcional: VOICE_PROMPT (descripción de la voz).
 const http = require('http');
 let SCI = null; try { SCI = require('./sci'); } catch (e) { console.error('sci.js no cargó:', e.message); }
+let ECO = null; try { ECO = require('./eco'); } catch (e) { console.error('eco.js no cargó:', e.message); }
 let DH = null; try { DH = require('./dh'); } catch (e) { console.error('dh.js no cargó:', e.message); }
 const GKEY = process.env.GEMINI_API_KEY;
 const ORIGIN = process.env.ALLOW_ORIGIN || '*';
@@ -570,6 +572,25 @@ http.createServer((req, res) => {
         if (!b64) { console.error('tts sin audio', JSON.stringify(j).slice(0, 300)); throw new Error('sin audio'); }
         res.writeHead(200, { ...H, 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' });
         return res.end(Buffer.from(b64, 'base64'));
+      }
+      if (body.mode === 'eco') {
+        if (!ECO) throw new Error('eco no disponible');
+        const be = ECO.build(body);
+        if (!be.contents.length) throw new Error('sin mensajes');
+        let rawE = null;
+        for (const model of MODELS) {
+          const g = await fetch(`${BASE}/models/${model}:generateContent`, {
+            method: 'POST', headers: { 'x-goog-api-key': GKEY, 'content-type': 'application/json' },
+            body: JSON.stringify({ systemInstruction: { parts: [{ text: be.system }] }, contents: be.contents, generationConfig: { maxOutputTokens: 1500, temperature: 0.2, responseMimeType: 'application/json' } })
+          });
+          const gj = await g.json();
+          if (g.ok) { rawE = ((gj.candidates && gj.candidates[0] && gj.candidates[0].content.parts) || []).map(c => c.text || '').join(''); if (rawE) break; continue; }
+          console.error('eco', model, g.status, JSON.stringify(gj).slice(0, 200));
+          if (![429, 500, 503, 504].includes(g.status)) break;
+          await sleep(600);
+        }
+        if (!rawE) throw new Error('eco sin respuesta');
+        res.writeHead(200, H); return res.end(JSON.stringify(ECO.finish(rawE)));
       }
       if (body.mode === 'dh') {
         if (!DH) throw new Error('dh no disponible');
